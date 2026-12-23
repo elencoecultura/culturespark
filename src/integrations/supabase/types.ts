@@ -32,6 +32,18 @@ export type Database = {
         Update: { accuracy_m?: number | null; allowed?: boolean; context?: string; created_at?: string; distance_m?: number | null; id?: string; ip?: string | null; method?: string; nearest_location?: string | null; reason?: string; user_id?: string }
         Relationships: []
       }
+      kudos_strikes: {
+        Row: { created_at: string; id: string; reason: string; to_user: string; user_id: string }
+        Insert: { created_at?: string; id?: string; reason: string; to_user: string; user_id: string }
+        Update: { created_at?: string; id?: string; reason?: string; to_user?: string; user_id?: string }
+        Relationships: []
+      }
+      kudos_pauses: {
+        Row: { created_at: string; id: string; paused_until: string; released_at: string | null; released_by: string | null; user_id: string }
+        Insert: { created_at?: string; id?: string; paused_until: string; released_at?: string | null; released_by?: string | null; user_id: string }
+        Update: { created_at?: string; id?: string; paused_until?: string; released_at?: string | null; released_by?: string | null; user_id?: string }
+        Relationships: []
+      }
       report_audit: {
         Row: { action: string; created_at: string; filters: Json; id: string; report: string; user_id: string }
         Insert: { action: string; created_at?: string; filters?: Json; id?: string; report: string; user_id: string }

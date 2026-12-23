@@ -285,8 +285,12 @@ export const sendKudos = createServerFn({ method: "POST" })
     // texto sem sentido, falta de contexto e cópia de elogio que a própria
     // pessoa já mandou. Reprovado não grava, então não gera ponto.
     const isBirthdayKudos = data.category === "aniversario";
-    const { evaluateKudos, KUDOS_GENTLE_MESSAGE } = await import("@/lib/kudos-quality");
+    const { evaluateKudos, kudosHint, minSecondsToWrite, KUDOS_GENTLE_MESSAGE } = await import("@/lib/kudos-quality");
     if (!isBirthdayKudos) {
+      // Pausa de 2 dias por insistir em frase pronta (só o envio de elogios).
+      const { assertKudosNotPaused, registerKudosStrike } = await import("@/lib/kudos-guard.server");
+      await assertKudosNotPaused(context.userId);
+
       // Histórico de quem envia (90 dias) pra pegar elogio repetido com
       // pequenas trocas. Filtra "aniversario" em JS: .neq() no Postgres
       // também exclui category NULL, que é justamente o elogio normal.
@@ -298,11 +302,13 @@ export const sendKudos = createServerFn({ method: "POST" })
         .eq("from_user", context.userId)
         .gte("created_at", since)
         .order("created_at", { ascending: false })
-        .limit(200);
+        .limit(1000);
+      const { data: recipient } = await adminForHistory
+        .from("profiles")
+        .select("full_name")
+        .eq("id", data.to_user)
+        .maybeSingle();
       const normal = (history ?? []).filter((r) => r.category !== "aniversario");
-      const verdict = evaluateKudos(data.message, normal.map((r) => r.message as string));
-      if (!verdict.ok) throw new Error(`${KUDOS_GENTLE_MESSAGE} ${verdict.hint}`);
-
       // Para a MESMA pessoa, 1 elogio por dia: dá pra reconhecer o colega
       // todo dia, mas não acumular vários elogios no mesmo dia para a mesma
       // dupla só pra somar pontos.
@@ -310,6 +316,22 @@ export const sendKudos = createServerFn({ method: "POST" })
       const today = saoPauloDayKey();
       if (normal.some((r) => r.to_user === data.to_user && saoPauloDayKey(r.created_at as string) === today)) {
         throw new Error("Você já elogiou essa pessoa hoje. Amanhã dá pra reconhecer de novo. Que tal elogiar outra pessoa do elenco?");
+      }
+
+      // Colado em série: menos tempo desde o último elogio do que daria pra escrever.
+      const last = normal[0]?.created_at as string | undefined;
+      if (last && (Date.now() - new Date(last).getTime()) / 1000 < minSecondsToWrite(data.message)) {
+        const warning = await registerKudosStrike(context.userId, data.to_user, "too_fast");
+        throw new Error(`${KUDOS_GENTLE_MESSAGE} ${kudosHint("too_fast")}${warning}`);
+      }
+
+      const verdict = evaluateKudos(data.message, normal.map((r) => r.message as string), {
+        recipientName: recipient?.full_name,
+      });
+      if (!verdict.ok) {
+        const warning =
+          verdict.reason === "ready_made" ? await registerKudosStrike(context.userId, data.to_user, "ready_made") : "";
+        throw new Error(`${KUDOS_GENTLE_MESSAGE} ${verdict.hint}${warning}`);
       }
     } else {
       // Aniversário: o texto padrão do app é o mesmo pra todo mundo, então

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { assessKudosText, evaluateKudos, kudosSimilarity, tokenize } from "./kudos-quality";
+import { assessKudosText, evaluateKudos, kudosSimilarity, looksReadyMade, minSecondsToWrite, tokenize } from "./kudos-quality";
 
 const reason = (text: string, previous: string[] = []) => {
   const v = evaluateKudos(text, previous);
@@ -58,5 +58,22 @@ describe("qualidade do elogio", () => {
   test("tokenize normaliza acento e letra esticada", () => {
     expect(tokenize("Trabalhooo ÓTIMO!")).toEqual(["trabalho", "otimo"]);
     expect(kudosSimilarity("a b c", "")).toBe(0);
+  });
+
+  test("recusa frase pronta motivacional", () => {
+    expect(reason("Continue acreditando no seu potencial. Nunca deixe que os obstáculos parem a sua caminhada!")).toBe("ready_made");
+    expect(reason("Você demonstra que toda jornada fica maior quando existe alguém disposto a compartilhar.")).toBe("ready_made");
+    expect(reason("Seu profissionalismo e sua postura merecem ser reconhecidos, são qualidades admiráveis.")).toBe("ready_made");
+  });
+
+  test("não confunde elogio vivido ou informal com frase pronta", () => {
+    expect(reason("Sua dedicação na cozinha merece ser reconhecida, o jantar saiu perfeito")).toBe("ok");
+    expect(looksReadyMade("Nunca deixe de acreditar no seu potencial, Marina, sua postura inspira", "Marina Souza")).toBe(false);
+    expect(looksReadyMade("Vc tem uma energia e um talento que merece ser reconhecido, tmj")).toBe(false);
+  });
+
+  test("tempo mínimo cresce com o tamanho do texto", () => {
+    expect(minSecondsToWrite("curto")).toBe(8);
+    expect(minSecondsToWrite("a".repeat(180))).toBe(20);
   });
 });

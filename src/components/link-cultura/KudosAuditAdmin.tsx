@@ -4,6 +4,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Search, Loader2, Trash2, ShieldAlert } from "lucide-react";
 import { listAllKudos, deleteKudos } from "@/lib/engagement.functions";
+import { listKudosPauses, releaseKudosPause } from "@/lib/kudos-pause.functions";
+import { formatPauseEnd, KUDOS_PAUSE_DAYS, KUDOS_STRIKE_LIMIT } from "@/lib/kudos-pause";
 
 function timeAgo(iso: string) {
   const diff = Date.now() - new Date(iso).getTime();
@@ -11,6 +13,55 @@ function timeAgo(iso: string) {
   if (days <= 0) return "hoje";
   if (days === 1) return "ontem";
   return `há ${days} dias`;
+}
+
+function KudosPausesSection() {
+  const qc = useQueryClient();
+  const listFn = useServerFn(listKudosPauses);
+  const releaseFn = useServerFn(releaseKudosPause);
+  const { data, isLoading } = useQuery({ queryKey: ["kudos-pauses"], queryFn: () => listFn() });
+  const release = useMutation({
+    mutationFn: (id: string) => releaseFn({ data: { id } }),
+    onSuccess: () => {
+      toast.success("Envio de elogios liberado");
+      qc.invalidateQueries({ queryKey: ["kudos-pauses"] });
+    },
+    onError: (e: any) => toast.error(e.message),
+  });
+
+  return (
+    <div className="glass-soft space-y-3 rounded-[28px] p-5">
+      <h3 className="text-[15px] font-bold text-white">Envio pausado</h3>
+      <p className="text-[12.5px] leading-relaxed text-white/70">
+        Quem tenta mandar frase pronta para {KUDOS_STRIKE_LIMIT} pessoas diferentes no mesmo dia fica {KUDOS_PAUSE_DAYS} dias
+        sem enviar elogios. O resto do app continua normal. Se foi engano, libere aqui.
+      </p>
+      {data?.setupMissing && (
+        <p className="text-[12.5px] font-semibold text-pink">
+          Falta aplicar o SQL da pausa de elogios no Supabase. Até lá, o filtro funciona, mas ninguém é pausado.
+        </p>
+      )}
+      {!isLoading && data && !data.setupMissing && data.pauses.length === 0 && (
+        <p className="text-[12.5px] text-white/60">Ninguém pausado agora.</p>
+      )}
+      {(data?.pauses ?? []).map((p) => (
+        <div key={p.id} className="glass-chip flex items-center justify-between gap-3 rounded-2xl px-4 py-3">
+          <div className="min-w-0">
+            <div className="truncate text-[13.5px] font-semibold text-white">{p.name}</div>
+            <div className="text-[11.5px] text-white/60">até {formatPauseEnd(p.paused_until)}</div>
+          </div>
+          <button
+            type="button"
+            onClick={() => release.mutate(p.id)}
+            disabled={release.isPending}
+            className="shrink-0 rounded-full bg-white/15 px-3 py-1.5 text-[12px] font-semibold text-white disabled:opacity-50"
+          >
+            Liberar
+          </button>
+        </div>
+      ))}
+    </div>
+  );
 }
 
 export default function KudosAuditAdmin() {
@@ -48,6 +99,8 @@ export default function KudosAuditAdmin() {
           Buscar por nome (de quem manda ou recebe) ou por trecho da mensagem.
         </p>
       </div>
+
+      <KudosPausesSection />
 
       <div className="glass-chip flex items-center gap-2 rounded-2xl px-4 py-3">
         <Search className="h-4 w-4 shrink-0 text-white/50" />

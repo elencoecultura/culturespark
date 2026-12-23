@@ -66,6 +66,8 @@ import { trackModuleAccess } from "@/lib/permissions.functions";
 import { MODULE_KEYS } from "@/lib/permissions-catalog";
 import { isCheckinRequiredError, saoPauloDayKey } from "@/lib/checkin-rules";
 import { KUDOS_GENTLE_MESSAGE, KUDOS_MIN_WORDS, tokenize } from "@/lib/kudos-quality";
+import { isKudosPausedError, kudosPausedMessage } from "@/lib/kudos-pause";
+import { getMyKudosPause } from "@/lib/kudos-pause.functions";
 import { SUPREME_EMAILS } from "@/lib/wellbeing.functions";
 import { HeartCrack, Flag, ShieldAlert } from "lucide-react";
 import { listUsers, createUser, updateUser } from "@/lib/admin.functions";
@@ -770,6 +772,10 @@ function FeedbackScreen({ canSend }: { canSend: boolean }) {
     onSettled: () => qc.invalidateQueries({ queryKey: ["kudos"] }),
   });
 
+  const pauseFn = useServerFn(getMyKudosPause);
+  const { data: pause } = useQuery({ queryKey: ["my-kudos-pause"], queryFn: () => pauseFn(), enabled: canSend });
+  const pausedUntil = pause?.pausedUntil ?? null;
+
   const send = useServerFn(sendKudos);
   const m = useMutation({
     mutationFn: () => send({ data: { to_user: to, message: msg } }),
@@ -784,6 +790,9 @@ function FeedbackScreen({ canSend }: { canSend: boolean }) {
       if (message.startsWith(KUDOS_GENTLE_MESSAGE)) {
         // Elogio reprovado pela checagem de qualidade: tom acolhedor, não de erro.
         toast(KUDOS_GENTLE_MESSAGE, { description: message.slice(KUDOS_GENTLE_MESSAGE.length).trim(), duration: 9000 });
+      } else if (isKudosPausedError(e)) {
+        toast("Envio de elogios pausado", { description: message, duration: 10000 });
+        qc.invalidateQueries({ queryKey: ["my-kudos-pause"] });
       } else if (isCheckinRequiredError(e)) {
         toast("Falta o check-in de hoje", { description: message, duration: 8000 });
       } else {
@@ -816,6 +825,7 @@ function FeedbackScreen({ canSend }: { canSend: boolean }) {
       )}
       {tab === "send" ? (
         <div className="mt-4 grid gap-3">
+          {pausedUntil && <Notice>{kudosPausedMessage(pausedUntil)}</Notice>}
           <label className="block">
             <span className="ml-1 text-[11.5px] font-semibold uppercase tracking-[0.14em] text-white/70">Para quem</span>
             <select value={to} onChange={(e) => setTo(e.target.value)} className="glass-input mt-2 w-full rounded-2xl px-4 py-3.5 text-[14px] text-white outline-none">
@@ -830,6 +840,11 @@ function FeedbackScreen({ canSend }: { canSend: boolean }) {
           <textarea
             value={msg}
             onChange={(e) => setMsg(e.target.value)}
+            onPaste={(e) => {
+              // Elogio é escrito, não colado (o servidor também confere o ritmo).
+              e.preventDefault();
+              toast("Escreva com suas palavras", { description: "Aqui não dá pra colar texto: conte do seu jeito o que essa pessoa fez." });
+            }}
             placeholder="Conte o que a pessoa fez, quando e por que fez diferença. Ex.: Obrigado por me ajudar a organizar o salão no movimento de sábado."
             className="glass-input min-h-[110px] w-full resize-none rounded-2xl p-4 text-[13.5px] outline-none placeholder:text-white/40"
           />
@@ -841,7 +856,7 @@ function FeedbackScreen({ canSend }: { canSend: boolean }) {
           </div>
           <button
             onClick={() => m.mutate()}
-            disabled={!to || wordCount < KUDOS_MIN_WORDS || m.isPending}
+            disabled={!to || wordCount < KUDOS_MIN_WORDS || m.isPending || !!pausedUntil}
             className="flex w-full items-center justify-center gap-2 rounded-2xl bg-brand-grad px-5 py-4 text-[15px] font-semibold text-white shadow-glow transition active:scale-[0.99] disabled:opacity-50"
           >
             {m.isPending ? <Loader2 size={18} className="animate-spin" /> : <>Mandar elogio <Send size={16} /></>}

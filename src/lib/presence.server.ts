@@ -46,7 +46,11 @@ async function activeLocations(): Promise<AllowedLocation[]> {
     .from("allowed_locations")
     .select("name, lat, lng, radius_m")
     .eq("active", true);
-  if (error) return [];
+  if (error) {
+    // Não some em silêncio: sem a tabela, todo mundo cai na regra do IP.
+    console.error("[presenca] allowed_locations indisponível:", error.message);
+    return [];
+  }
   return (data ?? []) as AllowedLocation[];
 }
 
